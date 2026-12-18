@@ -1,0 +1,15 @@
+# Material de la asignatura y copias locales: no se publican
+tema*.md
+Práctica*.md
+Pendientes*.pdf
+*_copia_antes.ipynb
+
+# Temporales
+.ipynb_checkpoints/
+__pycache__/
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk

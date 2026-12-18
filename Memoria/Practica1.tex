@@ -1,0 +1,338 @@
+\documentclass{article}
+
+\usepackage{estilo_ua}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage[table]{xcolor}
+\usepackage{tcolorbox}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{microtype}
+\usepackage[T1]{fontenc}
+
+\definecolor{uablue}{RGB}{0,60,113}
+\definecolor{uagray}{RGB}{90,90,90}
+\newtcolorbox{ecuacion}{colback=uablue!5,colframe=uablue!45,boxrule=0.6pt,arc=2pt,
+  top=1pt,bottom=4pt,left=6pt,right=6pt}
+\usepackage[colorlinks=true, urlcolor=uablue, linkcolor=uablue, citecolor=uablue]{hyperref}
+\titleformat{\section}{\Large\bfseries\color{uablue}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{uablue}}{\thesubsection}{0.7em}{}
+\captionsetup{font=small,labelfont={bf,color=uablue},format=hang}
+\emergencystretch=3em
+\newcommand{\pendiente}[1]{\textcolor{orange!80!black}{\textbf{[pendiente: #1]}}}
+\renewcommand{\autoresUA}{\pendiente{nombres del grupo (máximo 3)}}
+\newcommand{\figura}[4][\linewidth]{\begin{figure}[H]\centering
+  \includegraphics[width=#1]{Figuras/#2}\caption{#3}\label{fig:#4}\end{figure}}
+
+\begin{document}
+
+\portadaUA{1}{Proyecto de Aprendizaje por Refuerzo: CliffWalking resbaladizo}%
+  {Manipuladores}{\pendiente{nombre}}{Diciembre 2026}
+
+\tableofcontents
+\newpage
+
+\section{Introducción}
+En esta práctica se comparan cuatro algoritmos de aprendizaje por refuerzo (\textbf{Monte Carlo, SARSA,
+Q-Learning y Deep Q-Learning}) y tres políticas de acción (\textbf{greedy, $\varepsilon$-greedy y softmax})
+en el entorno \texttt{CliffWalking-v1} de Gymnasium con suelo resbaladizo.
+
+El resultado principal es que \textbf{Q-Learning con softmax y tasa de aprendizaje decreciente} alcanza una
+recompensa media de $-64{,}9 \pm 0{,}4$ en 10 semillas, frente a un óptimo teórico de $-64{,}7$. Llega siempre
+a la meta y no cae al acantilado. Las secciones siguientes explican cómo se ha medido y por qué las demás
+opciones quedan por detrás.
+
+\section{Descripción del entorno}\label{sec:entorno}
+\begin{itemize}
+  \item \textbf{Estados:} 48, uno por celda de una cuadrícula de $4\times12$. La salida es el 36 (abajo a la
+        izquierda) y la meta el 47 (abajo a la derecha). Entre las dos está el acantilado.
+  \item \textbf{Acciones:} arriba, derecha, abajo e izquierda.
+  \item \textbf{Recompensas:} $-1$ por paso y $-100$ por caer al acantilado.
+  \item \textbf{Final del episodio:} el único estado terminal es la meta. Caer \textbf{no termina el
+        episodio}: devuelve al agente a la salida. El entorno no limita los pasos, así que los episodios se
+        cortan a los 2000.
+  \item \textbf{Deslizamiento:} la acción elegida se ejecuta con probabilidad $1/3$. Con $1/3$ cada una, el
+        agente se mueve en una de las dos direcciones perpendiculares. Nunca se mueve en sentido contrario.
+        Se comprobó midiendo las transiciones reales del entorno.
+\end{itemize}
+
+\subsection{Política óptima de referencia}
+El modelo del entorno es accesible (\texttt{env.unwrapped.P}), por lo que la función de valor óptima $V^*$ se
+puede calcular con \emph{value iteration}. \textbf{Los agentes no usan este modelo para aprender}: solo sirve
+para saber a qué distancia del óptimo se queda cada uno. La política óptima (Figura~\ref{fig:mapas}, arriba)
+tiene dos detalles poco intuitivos, causados por el deslizamiento:
+\begin{itemize}
+  \item \textbf{Junto al acantilado elige ``arriba''.} Así solo puede moverse hacia arriba o hacia los lados y
+        nunca cae. Avanza gracias a los resbalones laterales.
+  \item \textbf{En la salida elige ``izquierda''.} Con ``arriba'' podría resbalar a la derecha y caer.
+\end{itemize}
+Con ella el agente no cae nunca y tarda 64,7 pasos de media, aunque el camino más corto sean 13.
+
+\section{Algoritmos y políticas}
+Los tres métodos tabulares guardan $Q(s,a)$ en una tabla de $48\times4$ y se diferencian en el objetivo hacia
+el que la actualizan:
+\begin{ecuacion}
+\[ Q(s_t,a_t) \leftarrow Q(s_t,a_t) + \alpha\,\big[\,\text{objetivo} - Q(s_t,a_t)\,\big] \]
+\end{ecuacion}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{lXl}
+\toprule
+\textbf{Algoritmo} & \textbf{Objetivo} & \textbf{Tipo} \\ \midrule
+Monte Carlo & $G_t = r_{t+1} + \gamma G_{t+1}$, media de todas las visitas del episodio & Sin \emph{bootstrapping} \\
+SARSA & $r_{t+1} + \gamma\, Q(s_{t+1},a_{t+1})$ & TD, \emph{on-policy} \\
+Q-Learning & $r_{t+1} + \gamma \max_a Q(s_{t+1},a)$ & TD, \emph{off-policy} \\
+DQN & $r_{t+1} + \gamma \max_a Q(s_{t+1},a;\theta^-)$, con una red en lugar de la tabla & TD, \emph{off-policy} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Deep Q-Learning}
+La DQN \cite{mnih2015} sustituye la tabla por una red neuronal $Q(s,a;\theta)$. Se implementaron las piezas
+vistas en teoría:
+\begin{itemize}
+  \item \textbf{Q-Network (``estudiante''):} recibe el estado en \emph{one-hot} y predice los cuatro valores Q.
+        Tiene una capa oculta de 64 neuronas ReLU.
+  \item \textbf{Experience Replay:} memoria de 20\,000 transiciones, de la que se extraen \emph{mini-batches}
+        aleatorios de 64.
+  \item \textbf{Target Q-Network (``profesor''):} copia de la red que se actualiza cada 500 pasos y calcula el
+        objetivo $y$.
+\end{itemize}
+Los pesos se ajustan con \emph{backpropagation} y el optimizador Adam para minimizar
+$\mathcal{L}(\theta)=\mathbb{E}\big[(y-Q(s,a;\theta))^2\big]$. La red está programada en NumPy, y el gradiente se
+comprobó con diferencias finitas (error máximo de $5\cdot10^{-11}$).
+
+\subsection{Políticas}
+\textbf{Greedy} elige siempre la mejor acción. \textbf{$\varepsilon$-greedy} elige una acción al azar con
+probabilidad $\varepsilon$. \textbf{Softmax} elige según el valor de cada acción, con temperatura $\tau$:
+$\pi(a|s) = e^{Q(s,a)/\tau} / \sum_b e^{Q(s,b)/\tau}$. Tanto $\varepsilon$ como $\tau$ se multiplican por $\delta$
+tras cada episodio, hasta un mínimo.
+
+\section{Metodología}
+Un solo entrenamiento no basta para comparar: en los primeros ensayos, con una semilla, ganaba SARSA o Q-Learning
+según la ventana que se mirase. Por eso:
+\begin{itemize}
+  \item Cada configuración se repite con \textbf{8 semillas} (10 en la configuración final).
+  \item La evaluación se \textbf{separa del entrenamiento}. Cada cierto número de episodios se congela Q y se
+        calcula la recompensa esperada exacta de su política greedy. Al final se simulan además 500 episodios por
+        semilla.
+  \item Un algoritmo \textbf{converge} en el primer episodio desde el que su política greedy se mantiene a menos de
+        un 10\,\% del óptimo durante 5 evaluaciones seguidas.
+  \item La \textbf{estabilidad} es la desviación típica de esa recompensa en el último 20\,\% del entrenamiento
+        (menor es mejor, salvo que el agente esté atascado).
+\end{itemize}
+
+\section{Análisis experimental}
+\subsection{Comparación de algoritmos y políticas}\label{sec:comparacion}
+Todas las combinaciones se entrenan 5000 episodios con $\gamma=0{,}99$ y $\delta=0{,}999$. Los métodos tabulares usan
+$\alpha=0{,}05$.
+
+\begin{table}[H]\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Algoritmo} & \textbf{Política} & \textbf{Recompensa} & \textbf{Éxito} & \textbf{Caídas/ep.} &
+\textbf{Ep. convergencia} & \textbf{Tiempo} \\ \midrule
+Monte Carlo & greedy & $-809{,}3 \pm 792{,}7$ & 87,2\,\% & 1,299 & --- (0/8) & 3,0 s \\
+ & $\varepsilon$-greedy & $-100{,}1 \pm 59{,}4$ & 100\,\% & 0,025 & --- (0/8) & 0,9 s \\
+ & softmax & $-850{,}5 \pm 800{,}2$ & 84,8\,\% & 1,668 & --- (0/8) & 5,7 s \\ \midrule
+SARSA & greedy & $-67{,}1 \pm 26{,}5$ & 100\,\% & 0 & 1100 (8/8) & 0,2 s \\
+ & $\varepsilon$-greedy & $-85{,}3 \pm 37{,}7$ & 100\,\% & 0 & --- (0/8) & 0,4 s \\
+ & softmax & $-66{,}1 \pm 26{,}0$ & 100\,\% & 0 & 800 (8/8) & 0,9 s \\ \midrule
+\rowcolor{uablue!8} Q-Learning & greedy & $-66{,}0 \pm 25{,}7$ & 100\,\% & 0 & 1200 (8/8) & 0,3 s \\
+\rowcolor{uablue!8} & $\varepsilon$-greedy & $-66{,}5 \pm 25{,}8$ & 100\,\% & 0 & 1000 (8/8) & 0,4 s \\
+\rowcolor{uablue!8} & softmax & $-66{,}4 \pm 25{,}7$ & 100\,\% & 0 & 1650 (8/8) & 1,1 s \\ \midrule
+DQN & greedy & $-77{,}9 \pm 36{,}3$ & 100\,\% & 0 & --- (0/8) & 65,3 s \\
+ & $\varepsilon$-greedy & $-74{,}3 \pm 32{,}4$ & 100\,\% & 0 & 3600 (4/8) & 54,1 s \\
+ & softmax & $-70{,}3 \pm 28{,}7$ & 100\,\% & 0 & 2700 (7/8) & 53,3 s \\ \bottomrule
+\end{tabular}
+\caption{Política aprendida, evaluada en 500 episodios por semilla (media $\pm$ desviación entre episodios). El
+óptimo es $-64{,}7$. La convergencia es la mediana y, entre paréntesis, las semillas que convergen. Los tiempos se
+midieron con 12 procesos en paralelo: solo sirven para comparar.}\label{tab:resumen}
+\end{table}
+
+La desviación de $\pm26$ de las mejores combinaciones se debe casi por completo al entorno: la política óptima también
+la tiene.
+
+\figura{curvas_algoritmos.png}{Aprendizaje con cada política. Arriba, la recompensa mientras se entrena; abajo, la de la
+política greedy en ese momento. Mediana y rango intercuartílico de 8 semillas.}{curvas}
+
+\paragraph{Q-Learning es el más fiable.} Converge en todas las semillas con las tres políticas y se queda a menos de 2
+puntos del óptimo.
+
+\paragraph{SARSA es más prudente.} Al ser \emph{on-policy}, aprende el valor de una política que a veces actúa al azar, y se
+aleja del acantilado más de lo necesario. Con $\varepsilon$-greedy obtiene más recompensa que Q-Learning durante los
+primeros 3000 episodios, pero su política final es peor ($-85{,}3$). Con softmax, que explora poco al final, la
+diferencia desaparece.
+
+\paragraph{Monte Carlo no converge en ningún caso.} Se analiza en la sección~\ref{sec:mc}.
+
+\paragraph{La DQN resuelve la tarea, pero no mejora a la tabla.} Llega siempre a la meta, aunque con más oscilación y más de
+100 veces más tiempo que Q-Learning con $\varepsilon$-greedy. Con solo 48 estados, la tabla representa Q exactamente y la red
+no tiene nada que generalizar.
+
+\subsection{Efecto de la política: exploración y explotación}\label{sec:politicas}
+\paragraph{Greedy pura no siempre se atasca.} Se esperaba que fallara por no explorar. Con Monte Carlo ocurre, pero con SARSA y
+Q-Learning funciona muy bien. La razón es que Q empieza en 0 y todas las recompensas son negativas, así que 0 es un
+valor \textbf{optimista}: cada acción probada empeora y el agente pasa a probar otra. Explora sin necesidad de azar.
+
+\paragraph{Softmax explora con menos coste.} $\varepsilon$-greedy elige igual una acción mediocre que una que tira al agente por el
+acantilado; softmax descarta casi siempre las peores. Con Q-Learning, las caídas durante el entrenamiento bajan de
+\textbf{6952 a 555}, con la misma calidad final. SARSA con $\varepsilon$-greedy cae 3232 veces, menos de la mitad que
+Q-Learning.
+
+\figura{coste.png}{Caídas por episodio durante el entrenamiento con $\varepsilon$-greedy y evolución de $\varepsilon$ y
+$\tau$.}{coste}
+
+\paragraph{Decaimiento.} Se compararon valores fijos y decaimientos lento ($\delta=0{,}9995$), medio ($0{,}999$) y rápido
+($0{,}99$). Q-Learning converge con casi todos. SARSA con $\varepsilon$-greedy necesita que $\varepsilon$ baje pronto:
+$-74{,}0$ con el rápido, frente a entre $-83$ y $-85$ con los demás. Mantener $\tau=5$ fija empeora la política final unos 5
+puntos, porque el agente nunca deja de explorar.
+
+\subsection{Efecto de los parámetros}\label{sec:grid}
+Se varió un parámetro cada vez a partir de la configuración base ($\varepsilon$-greedy, $\alpha=0{,}05$, $\gamma=0{,}99$,
+$\varepsilon_0=0{,}5$, $\delta=0{,}999$).
+
+\figura[0.85\linewidth]{grid1.png}{Recompensa final según $\alpha$ y $\gamma$. Más oscuro es peor.}{grid1}
+\figura[0.9\linewidth]{grid2.png}{Recompensa final según los parámetros de $\varepsilon$-greedy (arriba) y softmax
+(abajo).}{grid2}
+
+\begin{itemize}
+  \item \textbf{Tasa de aprendizaje $\alpha$.} Es el parámetro con más efecto. Con 0,5 todos empeoran, porque Q sigue al último
+        resultado aleatorio; Monte Carlo llega a $-5745$. Con 0,01 Q-Learning es estable pero lento. Para él, 0,05 es el
+        mejor equilibrio.
+  \item \textbf{Factor de descuento $\gamma$.} Q-Learning casi no lo nota, porque la política óptima es la misma con los cuatro
+        valores. SARSA empeora hasta $-153$ con 0,9: la meta está a unos 65 pasos y $0{,}9^{65}\approx0{,}001$, así que pesa
+        más el riesgo inmediato de caer. Monte Carlo empeora también con $\gamma=1$, porque el retorno acumula todo el ruido.
+  \item \textbf{$\varepsilon_0$ y $\delta$.} Q-Learning se mantiene entre $-66$ y $-68$ en todo el barrido. SARSA prefiere explorar
+        poco: hasta $-120$ con $\varepsilon_0=1$.
+  \item \textbf{$\tau$.} En SARSA y Q-Learning influye poco en el resultado, pero con $\tau_0=20$ se tarda más en converger. Una $\tau$
+        mínima de 0,1 es algo mejor que 1.
+\end{itemize}
+
+\subsection{Estimación de la función de valor}\label{sec:valor}
+\figura{valor_curvas.png}{Error respecto a $V^*$, valor estimado de la salida y cambio de Q por episodio
+($\varepsilon$-greedy).}{valor}
+\begin{itemize}
+  \item \textbf{Q-Learning} es el más rápido: en 1000 episodios su error medio baja a 0,7.
+  \item \textbf{DQN} baja a 2,2 en 1000 episodios y se queda alrededor de 1,5.
+  \item \textbf{SARSA} termina con un error de 8,6. No es un fallo: estima el valor de su propia política con exploración, que
+        es peor que el óptimo. Con softmax su error final es 1,0.
+  \item \textbf{Monte Carlo} parte de un error de 237 y llega a 6,4, repartido de forma irregular.
+\end{itemize}
+\figura[0.82\linewidth]{valor_mapas.png}{Valor y política aprendidos (izquierda) y diferencia con $V^*$ (derecha). El rojo indica
+una estimación pesimista.}{mapas}
+
+\subsection{Por qué falla Monte Carlo}\label{sec:mc}
+En un primer entrenamiento de 50\,000 episodios, la recompensa media de Monte Carlo pasó de $-77$ a $-1448$ cuando $\varepsilon$ ya
+estaba en el mínimo. Para saber si fue casualidad se repitió con 8 semillas, varias $\alpha$ y las dos variantes de visita.
+Se llama \emph{colapso} a un bloque de 500 episodios con media peor que $-300$ en la segunda mitad.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Variante} & $\boldsymbol\alpha$ & \textbf{Recompensa} & \textbf{Semillas con colapso} & \textbf{Peor bloque} \\ \midrule
+Todas las visitas & 0,005 & $-140{,}8 \pm 18{,}2$ & 0/8 & $-210$ \\
+Todas las visitas & 0,02 & $-83{,}0 \pm 3{,}8$ & 0/8 & $-145$ \\
+Todas las visitas & 0,05 & $-110{,}1 \pm 19{,}4$ & 2/8 & $-1354$ \\
+Primera visita & 0,005 & $-78{,}4 \pm 3{,}5$ & 0/8 & $-134$ \\
+Primera visita & 0,02 & $-105{,}1 \pm 27{,}1$ & 4/8 & $-2787$ \\
+Primera visita & 0,05 & $-1228{,}3 \pm 2172{,}3$ & 8/8 & $-3561$ \\ \midrule
+Q-Learning (referencia) & 0,05 & $-66{,}6 \pm 0{,}5$ & 0/8 & $-102$ \\ \bottomrule
+\end{tabular}
+\caption{Monte Carlo en entrenamientos de 50\,000 episodios (media $\pm$ desviación entre semillas).}\label{tab:mc}
+\end{table}
+
+El colapso es propio del método con una $\alpha$ alta. La causa probable es la \textbf{varianza}: desde la salida, el retorno de
+Monte Carlo tiene una desviación de 21 con $\varepsilon=0{,}01$ y de 66 con $\varepsilon=0{,}1$, mientras que el objetivo de TD no
+llega a 1. Un solo episodio con varias caídas puede cambiar la política, y la nueva política genera episodios aún peores. Con
+$\alpha$ pequeña deja de ocurrir, pero ninguna variante converge en 50\,000 episodios.
+
+\subsection{Qué aporta cada pieza de la DQN}\label{sec:ablacion}
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Variante} & \textbf{Recompensa} & \textbf{Estabilidad} & \textbf{Semillas que convergen} \\ \midrule
+DQN completa & $-81{,}7 \pm 10{,}2$ & 20,1 & 0/8 \\
+Sin \emph{target network} & $-111{,}0 \pm 63{,}4$ & 94,7 & 0/8 \\
+\emph{Target} cada 2000 pasos & $-80{,}5 \pm 4{,}6$ & 15,5 & 0/8 \\
+Sin \emph{replay} (batch = 1) & $-72{,}4 \pm 3{,}9$ & 10,6 & 6/8 \\
+Con \emph{replay} y batch = 1 & $-153{,}8 \pm 73{,}2$ & 140,9 & 0/8 \\
+Memoria de 1000 & $-74{,}9 \pm 5{,}9$ & 13,5 & 2/8 \\
+Entrada (fila, columna) & $-116{,}3 \pm 66{,}4$ & 121,1 & 1/8 \\ \midrule
+Q-Learning tabular & $-66{,}1 \pm 1{,}2$ & 1,1 & 8/8 \\ \bottomrule
+\end{tabular}
+\caption{Estudio de ablación con 2500 episodios y $\varepsilon$-greedy.}\label{tab:ablacion}
+\end{table}
+
+\textbf{La \emph{target network} estabiliza}, como dice la teoría: sin ella la oscilación se multiplica por más de 4.
+\textbf{El \emph{replay}, en cambio, no mejora el resultado final}, en contra de lo esperado. No se debe al tamaño del batch,
+porque con replay y batch de 1 el resultado es mucho peor. Una posible explicación es que, con entrada \emph{one-hot}, unos
+estados apenas interfieren con otros, que es el problema que el replay resuelve, y la memoria conserva experiencia antigua. Que una
+memoria más corta funcione mejor apunta en esa dirección.
+
+\subsection{Dificultades del entorno}
+\begin{itemize}
+  \item \textbf{Estocasticidad.} Obliga a políticas poco intuitivas y hace que un episodio suelto no diga casi nada: la misma
+        política varía $\pm25$ puntos.
+  \item \textbf{Exploración costosa.} Cada caída cuesta como 100 pasos y devuelve a la salida, por lo que los primeros episodios son
+        muy largos. Perjudica sobre todo a $\varepsilon$-greedy y a Monte Carlo.
+  \item \textbf{Recompensa densa, no escasa.} Hay información en cada paso, a diferencia de FrozenLake. Además, al ser negativa, hace
+        que el agente explore por sí solo.
+\end{itemize}
+
+\section{Justificación de las decisiones técnicas}
+\subsection{Algoritmo, política y parámetros finales}
+\begin{itemize}
+  \item \textbf{Algoritmo: Q-Learning.} Es el único que converge en todas las semillas con las tres políticas
+        (Tabla~\ref{tab:resumen}), el que antes estima $V^*$ (sección~\ref{sec:valor}) y el menos sensible a los parámetros
+        (sección~\ref{sec:grid}).
+  \item \textbf{Política: softmax}, con $\tau$ de 5 a 0,1 y $\delta=0{,}999$. Iguala a $\varepsilon$-greedy en calidad final, pero obtiene
+        mejor recompensa mientras entrena ($-96$ frente a $-152$) y cae unas 12 veces menos (sección~\ref{sec:politicas}). Greedy
+        cuesta aún menos ($-70$), pero acaba peor ($-66{,}7$) y depende de la inicialización optimista.
+  \item \textbf{$\gamma = 0{,}99$}, el mejor valor para Q-Learning en el barrido, y \textbf{10\,000 episodios}.
+  \item \textbf{$\alpha$ decreciente}, de 0,2 a 0,002. Se justifica a continuación.
+\end{itemize}
+
+\subsection{Optimización: decaimiento de \texorpdfstring{$\alpha$}{alfa}}
+Con $\alpha$ constante, Q sigue oscilando aunque ya haya aprendido. Al reducirla un 0,07\,\% por episodio, Q-Learning mejora de
+$-66{,}6$ a $-65{,}0$ con $\varepsilon$-greedy y a $-64{,}9$ con softmax, y la oscilación desaparece (Figura~\ref{fig:final}). En SARSA
+con $\varepsilon$-greedy es contraproducente ($-95{,}6$): $\alpha$ se reduce antes de que termine la exploración, y Q se queda con
+valores demasiado pesimistas.
+
+\figura[0.78\linewidth]{final.png}{Efecto de reducir $\alpha$ en Q-Learning (10 semillas).}{final}
+
+\subsection{Discretización y \emph{reward wrapper}}
+\textbf{No ha hecho falta discretizar}, porque el entorno ya tiene 48 estados y 4 acciones.
+
+\textbf{Tampoco se modifica la recompensa.} Se probó a reducir la penalización por caída de $-100$ a $-10$ durante el aprendizaje.
+Q-Learning queda igual ($-66{,}4$), SARSA mejora de $-79{,}3$ a $-68{,}2$ y Monte Carlo empeora de $-98{,}5$ a $-180{,}5$, con casi una caída
+por episodio: aprende que caer no es tan grave. Como no beneficia al algoritmo elegido, no se incluye.
+
+\subsection{Resultado del agente final}
+En 10\,000 episodios simulados obtiene una recompensa de $-65{,}05$, con \textbf{100\,\% de éxito y ninguna caída}. En el entorno
+original de Gymnasium, una de las semillas obtiene $-65{,}65$ en 500 episodios. Esa semilla elige la acción óptima en 36 de los 37
+estados; en el restante, las acciones son casi equivalentes.
+
+\section{Conclusiones}
+\begin{enumerate}
+  \item \textbf{Q-Learning es el mejor algoritmo para este problema} y, con los parámetros finales, llega prácticamente al óptimo.
+  \item \textbf{SARSA cae menos al entrenar, pero da más rodeo} si explora con $\varepsilon$-greedy. Con softmax iguala a Q-Learning.
+  \item \textbf{Monte Carlo es el menos adecuado}, por la varianza de sus retornos en episodios largos y aleatorios.
+  \item \textbf{La DQN funciona, pero aquí no compensa.} Tendría sentido con espacios de estados grandes o continuos, como LunarLander.
+  \item \textbf{La política importa tanto como el algoritmo}: softmax reduce mucho el coste de explorar.
+\end{enumerate}
+
+\paragraph{Limitaciones.} Con 8 o 10 semillas se distinguen bien las diferencias grandes, pero no las de 1 o 2 puntos. La DQN se ha
+ajustado con un barrido pequeño y podría mejorar.
+
+\section{Código entregado}
+\texttt{Practica1.ipynb} contiene la implementación, los experimentos y todas las figuras. \texttt{Practica1.py} es el mismo código en
+formato script. El notebook completo tarda unos 12 minutos con 12 procesos. Se usaron Python 3.11.14, Gymnasium 1.4.0, NumPy 2.4.6,
+Matplotlib 3.11.2 y pandas 3.1.1. \pendiente{enlace de Colab, solo si lo usáis}
+
+\begin{thebibliography}{9}
+\bibitem{mnih2015} V. Mnih \emph{et al.}, ``Human-level control through deep reinforcement learning'', \emph{Nature}, 518(7540),
+529--533, 2015.
+\bibitem{gym} Farama Foundation, \emph{Gymnasium Documentation: Cliff Walking}.
+\end{thebibliography}
+\end{document}
