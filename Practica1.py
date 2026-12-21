@@ -395,6 +395,8 @@ plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False, "axes
 #
 # $$Q(s_t,a_t) \leftarrow Q(s_t,a_t) + \alpha\left[\bar{G}(s_t,a_t) - Q(s_t,a_t)\right]$$
 #
+# En teoría, $Q(s,a)$ es la media de todos los retornos guardados. Aquí se usa $\alpha$ constante, que da más peso a los episodios recientes: los retornos antiguos proceden de políticas peores. A cambio, el ruido de cada episodio no se llega a promediar del todo.
+#
 # A diferencia de SARSA y Q-Learning, Monte Carlo no aplica *bootstrapping*: no usa estimaciones de otros estados, sino el retorno real. Su estimación no tiene sesgo, pero sí **mucha varianza**, sobre todo en un entorno resbaladizo y con episodios largos. Cada caída al acantilado (−100) altera mucho el retorno de todos los pasos anteriores. Además, solo aprende cuando acaba el episodio. Por eso se espera que converja más despacio y de forma menos estable que los métodos de diferencias temporales.
 
 # %%
@@ -1018,7 +1020,7 @@ print((tabla).to_string())
 # **Lectura de la tabla**
 #
 # - **Q-Learning es el más fiable.** Converge en las 8 semillas con las tres políticas y se queda a menos de 2 puntos del óptimo (−66.0 a −66.5).
-# - **SARSA depende de la política.** Con greedy o softmax iguala a Q-Learning (−67.1 y −66.1). Con ε-greedy se queda en −85.3 y ninguna semilla converge. Es *on-policy*: aprende el valor de una política que a veces actúa al azar, y por eso se vuelve demasiado prudente. No cae nunca, pero da más rodeo.
+# - **SARSA depende de la política.** Con greedy o softmax iguala a Q-Learning (−67.1 y −66.1). Con ε-greedy se queda en −85.3 y ninguna semilla converge. Es *on-policy*: aprende el valor de una política que a veces actúa al azar, y por eso se vuelve demasiado prudente. No cae nunca, pero da más rodeo. Además, α = 0.05 favorece a Q-Learning: con α = 0.01, SARSA con ε-greedy sube a −71.6 (sección 9), aunque sigue por detrás.
 # - **Monte Carlo es el peor** y no converge en ningún caso. Con ε-greedy llega a −100. Con greedy y softmax se queda en torno a −800 y entre el 13 y el 15 % de los episodios no llega a la meta.
 # - **La DQN resuelve la tarea (100 % de éxito), pero no mejora a la tabla.** Queda entre −70 y −78, oscila más y tarda más de 100 veces más que Q-Learning con ε-greedy. Con 48 estados, la tabla representa Q exactamente y la red no tiene nada que generalizar.
 #
@@ -1051,7 +1053,7 @@ curvas(lambda pol, alg: (alg, pol), ALGORITMOS, POLITICAS, lambda p: f"Política
        COLOR, {a: a for a in ALGORITMOS})
 
 # %% [markdown]
-# - Con **ε-greedy**, SARSA obtiene más recompensa que Q-Learning **mientras entrena**, hasta el episodio 3000 aproximadamente. Después, con ε pequeña, Q-Learning lo supera. En la fila inferior se ve que la política greedy de Q-Learning es mejor desde mucho antes. Es la diferencia clásica entre *on-policy* y *off-policy*, y por eso hay que medir las dos cosas por separado.
+# - Con **ε-greedy**, SARSA obtiene más recompensa que Q-Learning **mientras entrena**, hasta el episodio 2500 aproximadamente. Después, con ε pequeña, Q-Learning lo supera. En la fila inferior se ve que la política greedy de Q-Learning es mejor desde mucho antes. Es la diferencia clásica entre *on-policy* y *off-policy*, y por eso hay que medir las dos cosas por separado.
 # - Con **greedy** y **softmax**, SARSA y Q-Learning casi coinciden. Es lógico: si apenas hay acciones exploratorias, la acción que elige SARSA es casi siempre la del máximo y las dos actualizaciones son casi iguales.
 # - La **DQN** arranca tan rápido como los métodos tabulares, pero su política oscila. Al cambiar un peso cambian los valores de muchos estados a la vez.
 
@@ -1067,7 +1069,7 @@ curvas(lambda alg, pol: (alg, pol), POLITICAS, ALGORITMOS, lambda a: a, COLOR_PO
 # **¿Greedy pura se atasca?** Se esperaba que sí, y los datos dicen que **depende del algoritmo**:
 #
 # - **Con SARSA y Q-Learning funciona muy bien** (−67.1 y −66.0, 8/8 semillas). Q empieza en 0 y todas las recompensas son negativas, así que 0 es un valor **optimista**. Cada acción probada empeora su valor, y el máximo pasa a ser una acción que aún no se ha probado. El agente explora sin necesidad de azar.
-# - **Con Monte Carlo sí se atasca.** Solo actualiza al final del episodio, con el retorno completo. Un mal episodio hunde de golpe las acciones probadas y la política se queda fija en la primera que parece aceptable: la recompensa no cambia desde el episodio 1000, aproximadamente.
+# - **Con Monte Carlo sí se atasca**, como avisa la teoría, que le exige una política ε-voraz para converger. Solo actualiza al final del episodio, con el retorno completo. Un mal episodio hunde de golpe las acciones probadas y la política se queda fija en la primera que parece aceptable: la recompensa no cambia desde el episodio 1000, aproximadamente.
 #
 # **Softmax frente a ε-greedy.** En los métodos TD y en la DQN, softmax aprende con mucho menos coste. Cuando ε-greedy explora, elige igual una acción mediocre que una que tira al agente por el acantilado. Softmax usa los valores Q y descarta casi siempre las desastrosas. En Monte Carlo ocurre lo contrario: las diferencias entre sus valores Q son tan grandes respecto a τ que softmax actúa casi como greedy y también se atasca.
 
@@ -1098,7 +1100,7 @@ print((pd.DataFrame([{"Algoritmo": a, "Política": NOMBRE_POL[p],
 # %% [markdown]
 # **Cuánto cuesta explorar** (media por semilla, 5000 episodios):
 #
-# - Con ε-greedy, Q-Learning cae **6952** veces y SARSA **3232**, menos de la mitad. En un robot real, donde cada caída cuesta dinero, sería un argumento a favor de SARSA.
+# - Con ε-greedy, Q-Learning cae **6952** veces y SARSA **3232**, menos de la mitad. En un robot real, donde cada caída cuesta dinero, sería un argumento a favor de SARSA. Con softmax ocurre al revés, aunque la diferencia es pequeña (691 frente a 555).
 # - Con softmax, Q-Learning baja a **555** caídas, unas 12 veces menos, y acaba con la misma calidad.
 # - La recompensa media por paso es −1 si no hay caídas. Con ε-greedy baja hasta −2.3 por las penalizaciones.
 # - Casi todos los episodios truncados son de Monte Carlo con greedy o softmax (unos 700 de 5000) y, en menor medida, de la DQN con greedy (83). En el resto son menos de 10, salvo Monte Carlo con ε-greedy (50).
@@ -1232,14 +1234,14 @@ plt.show()
 print((tabla_grid[tabla_grid["Parámetro"].isin(["ε₀, δ", "τ₀, τ mín"])].pivot(index=["Parámetro", "Valor"], columns="Algoritmo", values="Ep. convergencia")).to_string())
 
 # %% [markdown]
-# **Tasa de aprendizaje α.** Es el parámetro con más efecto.
+# **Tasa de aprendizaje α.** Es el parámetro con más efecto en Q-Learning y Monte Carlo.
 # - Con **α = 0.5** todos empeoran: cada actualización pesa tanto que Q sigue al último resultado aleatorio. Monte Carlo diverge (−5745), SARSA baja a −136 y Q-Learning a −83.
-# - Con **α = 0.01** Q-Learning es estable, pero lento: converge hacia el episodio 4300 y solo en 3 de 8 semillas. En SARSA, en cambio, es el mejor valor (−71.6).
+# - Con **α = 0.01** Q-Learning es lento: converge hacia el episodio 4300 y solo en 3 de 8 semillas. En SARSA, en cambio, es el mejor valor (−71.6).
 # - **α = 0.05** es el mejor equilibrio para Q-Learning (−65.9, 1000 episodios) y para Monte Carlo (−98.9).
 #
 # **Factor de descuento γ.**
 # - **Q-Learning casi no lo nota** (−65.9 a −67.7), porque la política óptima es la misma con las cuatro γ.
-# - **SARSA empeora mucho con γ baja** (−153 con 0.9). La meta está a unos 65 pasos y $0.9^{65} \approx 0.001$: apenas influye en el valor de la salida. Pesa más el riesgo inmediato de caer al explorar, y el agente se aleja del borde sin prisa por llegar.
+# - **SARSA empeora mucho con γ baja** (−153 con 0.9). Es el parámetro que más le afecta. La meta está a unos 65 pasos y $0.9^{65} \approx 0.001$: apenas influye en el valor de la salida. Pesa más el riesgo inmediato de caer al explorar, y el agente se aleja del borde sin prisa por llegar.
 # - **Monte Carlo empeora en los dos extremos.** Con γ = 1 el retorno suma todo el episodio sin atenuar nada y su varianza crece (−515).
 #
 # **Parámetros de las políticas.**
@@ -1466,19 +1468,19 @@ axes[0].legend(loc="lower right")
 plt.tight_layout(); plt.show()
 
 # %% [markdown]
-# **Target Network: ayuda, como dice la teoría.** Sin ella, o copiándola cada 100 pasos, la recompensa cae a unos −110 y la oscilación se multiplica por más de 4 (estabilidad de 20 a 93-95). Con $N = 2000$ se obtiene el resultado más estable de las variantes con replay y buffer de 20 000.
+# **Target Network: ayuda, como dice la teoría.** Sin ella, o copiándola cada 100 pasos, la recompensa cae a unos −110 y la oscilación se multiplica por más de 4 (estabilidad de 20 a 93-95). Solo se nota cuando hay replay: sin él, quitarla apenas cambia el resultado (−72.4 y −73.1). Con $N = 2000$ se obtiene el resultado más estable de las variantes con replay y buffer de 20 000.
 #
 # **Experience Replay: aquí no mejora el resultado final, en contra de lo esperado.** Sin replay se llega a −72.4, mejor que con la DQN completa (−81.7).
 #
 # - No se debe al tamaño del batch. Con replay y batch = 1 el resultado es mucho peor (−153.8), así que el batch grande es necesario para que el replay funcione.
-# - **Posible explicación.** El replay evita que la red olvide unos estados mientras aprende otros. Con entrada *one-hot*, cada estado tiene sus propios pesos en la primera capa y esa interferencia es pequeña. En cambio, la memoria conserva transiciones antiguas de cuando se exploraba mucho. Apunta en esa dirección que un buffer de 1000, con experiencia más reciente, mejore al de 20 000 (−74.9 frente a −81.7).
+# - **Posible explicación.** En teoría, el replay rompe la correlación entre muestras consecutivas, que desajusta la red. Aquí esa correlación puede hacer poco daño: con entrada *one-hot*, cada estado tiene sus propios pesos en la primera capa y entrenar uno apenas altera los demás. En cambio, la memoria conserva transiciones antiguas de cuando se exploraba mucho. Apunta en esa dirección que un buffer de 1000, con experiencia más reciente, mejore al de 20 000 (−74.9 frente a −81.7).
 # - **Sí acelera el principio.** En las gráficas, la DQN completa mejora antes durante los primeros 500 episodios.
 #
 # **Entrada (fila, columna).** Permite generalizar entre celdas vecinas, pero el resultado es muy inestable (−116 ± 66). La acción correcta cambia de golpe entre la fila 1 y la 2, y una función suave representa mal ese salto.
 #
 # **Tasa de aprendizaje.** Con 3·10⁻³ empeora (−110.5). Con 3·10⁻⁴ queda parecida a la base.
 #
-# Con solo 8 semillas y desviaciones de 4 a 70 puntos, conviene fiarse de las diferencias grandes y no de las de pocos puntos. Ninguna variante alcanza al Q-Learning tabular (−66.1).
+# Con solo 8 semillas y desviaciones de 4 a 73 puntos, conviene fiarse de las diferencias grandes y no de las de pocos puntos. Ninguna variante alcanza al Q-Learning tabular (−66.1).
 
 # %% [markdown]
 # # 13. Configuración final
@@ -1538,6 +1540,8 @@ print(f"Estados donde la acción elegida es óptima: {sum(Q_OPT[s].max() - Q_OPT
 # %% [markdown]
 # **Decaimiento de α.** Mejora a Q-Learning de −66.6 a **−65.0 con ε-greedy y −64.9 con softmax**, prácticamente el óptimo (−64.7), y elimina la oscilación. Cuesta algo de velocidad al principio: converge hacia el episodio 1650 o 2050, en lugar de 1000. En **SARSA con ε-greedy es contraproducente** (−95.6): α se reduce antes de que ε haya bajado del todo, y Q se queda congelada con los valores de cuando aún exploraba mucho.
 #
+# **Q-Learning frente a SARSA.** Con softmax y α decreciente quedan muy cerca. Q-Learning acaba algo mejor (−64.9 frente a −65.4), pero SARSA converge antes (episodio 1550 frente a 2050) y obtiene más recompensa mientras entrena (−82.9 frente a −95.8). Se elige Q-Learning porque aquí importa la calidad de la política final y porque depende menos de la política de exploración y de los parámetros. Si contara el coste de entrenar, como en un robot real, SARSA con softmax sería igual de razonable.
+#
 # **Reward wrapper (−100 → −10).** No hace falta:
 # - **Q-Learning** queda igual (−66.4 frente a −66.6).
 # - **SARSA con ε-greedy** mejora (−68.2 frente a −79.3), porque el riesgo de explorar pesa menos. Aun así, no alcanza a Q-Learning.
@@ -1564,7 +1568,7 @@ print(f"Estados donde la acción elegida es óptima: {sum(Q_OPT[s].max() - Q_OPT
 #
 # | Decisión | Elección | Justificación con resultados |
 # |---|---|---|
-# | **Algoritmo** | Q-Learning | Único que converge en todas las semillas con las tres políticas (7.1). Es el que antes estima V* (10) y el menos sensible a los parámetros (9) |
+# | **Algoritmo** | Q-Learning | Único que converge en todas las semillas con las tres políticas (7.1). Es el que antes estima V* (10) y el menos sensible a los parámetros (9). SARSA con softmax queda a medio punto y aprende antes (13) |
 # | **Política** | Softmax | Misma calidad final que ε-greedy con α decreciente (−64.9 y −65.0), pero con mejor recompensa al entrenar: −96 frente a −152 (13) y unas 12 veces menos caídas (7.4) |
 # | **α** | 0.2 → 0.002, ×0.9993 por episodio | Con α fija el mejor valor es 0.05, pero oscila. Al reducirla pasa de −66.6 a −64.9 (13) |
 # | **γ** | 0.99 | Mejor resultado en Q-Learning y en Monte Carlo. La meta está a unos 65 pasos y con γ baja casi no influye (9) |
@@ -1582,9 +1586,9 @@ print(f"Estados donde la acción elegida es óptima: {sum(Q_OPT[s].max() - Q_OPT
 # # 16. Conclusiones
 #
 # 1. **Q-Learning es el mejor algoritmo para este problema.** Con softmax y α decreciente alcanza −64.9 ± 0.4, frente a un óptimo de −64.7, con un 100 % de éxito y sin caídas.
-# 2. **SARSA es más prudente y cae menos al entrenar.** Con ε-greedy paga esa prudencia con rutas más largas. Con softmax la diferencia con Q-Learning desaparece.
+# 2. **Con ε-greedy, SARSA cae menos al entrenar, pero da más rodeo.** Con softmax queda a medio punto de Q-Learning y aprende antes.
 # 3. **Monte Carlo es el menos adecuado.** Sus objetivos tienen una varianza muy superior a la de los métodos TD y con α alta la política llega a colapsar.
 # 4. **La DQN funciona, pero aquí no compensa.** Además, el replay no aportó la mejora esperada: con estados *one-hot*, las ventajas que describe la teoría casi no se notan.
-# 5. **La política importa tanto como el algoritmo.** Softmax reduce mucho el coste de explorar, y greedy solo funciona por la inicialización optimista de Q.
+# 5. **La política de exploración también es decisiva.** Con Q-Learning, softmax reduce mucho el coste de explorar, y greedy solo funciona por la inicialización optimista de Q.
 #
-# **Limitaciones.** Se usan entre 8 y 10 semillas, suficientes para las diferencias grandes, pero no para distinguir configuraciones separadas por 1 o 2 puntos. La DQN se ha ajustado con un barrido pequeño, así que podría mejorar. Los tiempos se midieron con 12 procesos a la vez: sirven para comparar algoritmos, no como valores absolutos.
+# **Limitaciones.** Se usan entre 8 y 10 semillas. Las diferencias pequeñas solo son fiables cuando la desviación entre semillas también lo es: es el caso del decaimiento de α en Q-Learning (1.7 puntos, con desviaciones de 0.4 a 0.7), pero no el de las variantes de la DQN. La ventaja de medio punto sobre SARSA es pequeña y debe tomarse con cautela. La DQN se ha ajustado con un barrido pequeño, así que podría mejorar. Los tiempos se midieron con 12 procesos a la vez: sirven para comparar algoritmos, no como valores absolutos.
