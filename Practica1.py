@@ -20,7 +20,7 @@
 #
 # **Resultado principal:** Q-Learning con softmax y α decreciente llega a −64.9 ± 0.4 (10 semillas). El óptimo teórico es −64.7.
 #
-# El notebook completo tarda unos 12 minutos con 12 procesos en paralelo. Con la variable de entorno `CLIFF_RAPIDO=1`, los experimentos de las secciones 5.4 a 13 se ejecutan en versión reducida, solo para comprobar que funcionan.
+# El notebook completo tarda unos 13 minutos con 12 procesos en paralelo. Con la variable de entorno `CLIFF_RAPIDO=1`, los experimentos de las secciones 5.4 a 13 se ejecutan en versión reducida, solo para comprobar que funcionan.
 
 # %% [markdown]
 # ## 1. Importación de librerías y configuración inicial
@@ -1550,6 +1550,32 @@ print(f"Estados donde la acción elegida es óptima: {sum(Q_OPT[s].max() - Q_OPT
 # **Agente final.** En 10 000 episodios simulados obtiene −65.05, llega siempre a la meta y **no cae ninguna vez**. La semilla 0 se ha comprobado también en el entorno original de Gymnasium (−65.65 en 500 episodios). Elige la acción óptima en 36 de 37 estados; la excepción es la esquina superior izquierda, donde las acciones son casi equivalentes.
 
 # %% [markdown]
+# ## 13.1 Ajuste del decaimiento de α y de la DQN
+#
+# Se justifica el decaimiento elegido con un barrido de α inicial (α₀) y de su factor por episodio, con softmax y 10 000 episodios. También se prueba una DQN con los dos cambios que apuntaba la sección 12: menor tasa de aprendizaje (3·10⁻⁴) y *target* cada 2000 pasos, en 5000 episodios como la base.
+
+# %%
+ALFA0, DELTA_ALFA = (0.1, 0.2, 0.5), (0.999, 0.9993, 0.9997)
+configs = {("Q-Learning", a, d): ("Q-Learning", fin | SM | dict(alpha=a, alpha_min=0.002, delta_alpha=d if not RAPIDO else d ** 10))
+           for a in ALFA0 for d in DELTA_ALFA}
+configs["DQN ajustada"] = ("DQN", dict(politica="softmax", n_ep=N_EP, cada=N_EP // 50, gamma=0.99, lr=3e-4, N_target=2000,
+                                       **PARAMS_POL["softmax"]))
+res_ajuste = correr(configs, n_semillas=2 if RAPIDO else 10)
+res_ajuste["DQN base (sección 7)"] = res[("DQN", "softmax")]
+
+tabla_ajuste = pd.DataFrame([{"Configuración": n if isinstance(n, str) else f"Q-Learning, α₀ = {n[1]}, ×{n[2]}", **resumen(r),
+                              "Recompensa entrenando": round(np.mean([x["reg"]["recompensa"].mean() for x in r]), 1),
+                              "Caídas entrenando": round(np.mean([x["reg"]["caidas"].sum() for x in r]))}
+                             for n, r in res_ajuste.items()]).drop(columns=["Tiempo (s)", "Éxito %"])
+print((tabla_ajuste).to_string())
+
+# %% [markdown]
+# - **La configuración elegida (α₀ = 0.2, ×0.9993) está en la zona buena, no en un punto afinado.** Cinco de las otras ocho combinaciones quedan igual o mejor, todas entre −64.7 y −64.9: a menos de 0.3 puntos del óptimo.
+# - **Lo que empeora es que α baje tarde.** Con α₀ = 0.5 y ×0.9997, α todavía vale 0.025 al final y la recompensa se queda en −67.8.
+# - **Sí se puede converger antes.** Con α₀ = 0.1 y ×0.999 basta con 1150 episodios en lugar de 2050, pero con el doble de caídas (325 frente a 162). Con α₀ = 0.2 y ×0.999 se baja a 1650 sin más caídas. Se mantiene la configuración inicial porque la calidad final es casi la misma.
+# - **La DQN ajustada mejora un poco** (−69.0 frente a −70.6) y oscila menos (3.3 frente a 5.9), pero sigue lejos de Q-Learning. La conclusión no cambia.
+
+# %% [markdown]
 # # 14. Dificultades del entorno
 #
 # **Estocasticidad.** La acción elegida solo se ejecuta 1 de cada 3 veces. Tiene tres efectos:
@@ -1570,7 +1596,7 @@ print(f"Estados donde la acción elegida es óptima: {sum(Q_OPT[s].max() - Q_OPT
 # |---|---|---|
 # | **Algoritmo** | Q-Learning | Único que converge en todas las semillas con las tres políticas (7.1). Es el que antes estima V* (10) y el menos sensible a los parámetros (9). SARSA con softmax queda a medio punto y aprende antes (13) |
 # | **Política** | Softmax | Misma calidad final que ε-greedy con α decreciente (−64.9 y −65.0), pero con mejor recompensa al entrenar: −96 frente a −152 (13) y unas 12 veces menos caídas (7.4) |
-# | **α** | 0.2 → 0.002, ×0.9993 por episodio | Con α fija el mejor valor es 0.05, pero oscila. Al reducirla pasa de −66.6 a −64.9 (13) |
+# | **α** | 0.2 → 0.002, ×0.9993 por episodio | Con α fija el mejor valor es 0.05, pero oscila. Al reducirla pasa de −66.6 a −64.9 (13). El barrido la sitúa entre las mejores (13.1) |
 # | **γ** | 0.99 | Mejor resultado en Q-Learning y en Monte Carlo. La meta está a unos 65 pasos y con γ baja casi no influye (9) |
 # | **τ** | 5 → 0.1, ×0.999 por episodio | Con τ₀ = 20 tarda más en converger y con τ mínima = 1 acaba algo peor (9) |
 # | **Episodios** | 10 000 | Converge en unos 2000. El resto consolida el resultado mientras baja α |

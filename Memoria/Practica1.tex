@@ -309,6 +309,10 @@ correlación entre muestras consecutivas, que desajusta la red. Una posible expl
 entrada \emph{one-hot}, entrenar un estado apenas altera los demás. En cambio, la memoria conserva experiencia antigua. Que una
 memoria más corta funcione mejor apunta en esa dirección.
 
+\textbf{Una DQN mejor ajustada no cambia la conclusión.} Con softmax, 5000 episodios, tasa de aprendizaje de $3\cdot10^{-4}$ (en lugar de $10^{-3}$)
+y \emph{target} cada 2000 pasos, la recompensa media del último 20\,\% pasa de $-70{,}6$ a $-69{,}0$ y la estabilidad de 5,9 a 3,3. Sigue
+lejos de Q-Learning.
+
 \subsection{Dificultades del entorno}
 \begin{itemize}
   \item \textbf{Estocasticidad.} Obliga a políticas poco intuitivas y hace que un episodio suelto no diga casi nada: la misma
@@ -339,6 +343,28 @@ con $\varepsilon$-greedy es contraproducente ($-95{,}6$): $\alpha$ se reduce ant
 valores demasiado pesimistas.
 
 \figura[0.78\linewidth]{final.png}{Efecto de reducir $\alpha$ en Q-Learning (10 semillas).}{final}
+
+Para justificar estos valores se probaron otras combinaciones de $\alpha$ inicial y factor de decaimiento (Tabla~\ref{tab:alfa}).
+\begin{table}[H]\centering\small
+\begin{tabular}{rrrrr}
+\toprule
+$\boldsymbol{\alpha_0}$ & \textbf{Factor} & \textbf{Recompensa} & \textbf{Ep. convergencia} & \textbf{Caídas entrenando} \\ \midrule
+0,1 & $\times$0,999 & $-64{,}8 \pm 0{,}2$ & 1150 & 325 \\
+0,1 & $\times$0,9993 & $-64{,}7 \pm 0{,}0$ & 1400 & 322 \\
+0,1 & $\times$0,9997 & $-64{,}9 \pm 0{,}4$ & 2500 & 314 \\ \midrule
+0,2 & $\times$0,999 & $-64{,}7 \pm 0{,}0$ & 1650 & 162 \\
+\rowcolor{uablue!8} 0,2 & $\times$0,9993 & $-64{,}9 \pm 0{,}4$ & 2050 & 162 \\
+0,2 & $\times$0,9997 & $-66{,}1 \pm 0{,}6$ & 2550 & 160 \\ \midrule
+0,5 & $\times$0,999 & $-64{,}7 \pm 0{,}1$ & 2200 & 56 \\
+0,5 & $\times$0,9993 & $-65{,}6 \pm 0{,}6$ & 2500 & 56 \\
+0,5 & $\times$0,9997 & $-67{,}8 \pm 1{,}3$ & 3000 & 56 \\ \bottomrule
+\end{tabular}
+\caption{Barrido del decaimiento de $\alpha$ en Q-Learning con softmax (10 semillas, 10\,000 episodios). Todas las semillas convergen.
+Sombreada, la configuración elegida.}\label{tab:alfa}
+\end{table}
+\textbf{La configuración elegida está en la zona buena:} seis de las nueve quedan a menos de 0,3 puntos del óptimo. Lo que empeora el
+resultado es que $\alpha$ baje tarde. Con $\alpha_0=0{,}1$ y factor 0,999 se converge antes, pero con el doble de caídas; con
+$\alpha_0=0{,}2$ y 0,999 se ahorran unos 400 episodios sin más caídas. Se mantiene la elección porque la calidad final es casi la misma.
 
 \subsection{Q-Learning frente a SARSA con la configuración final}\label{sec:finalistas}
 Con softmax y $\alpha$ decreciente, los dos algoritmos quedan muy cerca:
@@ -384,7 +410,7 @@ ajustado con un barrido pequeño y podría mejorar.
 
 \section{Código entregado}
 \texttt{Practica1.ipynb} contiene la implementación, los experimentos y todas las figuras. \texttt{Practica1.py} es el mismo código en
-formato script. El notebook completo tarda unos 12 minutos con 12 procesos. Se usaron Python 3.11.14, Gymnasium 1.4.0, NumPy 2.4.6,
+formato script. El notebook completo tarda unos 13 minutos con 12 procesos. Se usaron Python 3.11.14, Gymnasium 1.4.0, NumPy 2.4.6,
 Matplotlib 3.11.2 y pandas 3.1.1.
 
 \begin{thebibliography}{9}

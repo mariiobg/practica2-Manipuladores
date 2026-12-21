@@ -33,7 +33,7 @@ conda activate rl_env
 pip install -r requirements.txt
 ```
 
-Después, abre `Practica1.ipynb` con ese entorno. Completo tarda unos 12 minutos con 12 procesos en paralelo.
+Después, abre `Practica1.ipynb` con ese entorno. Completo tarda unos 13 minutos con 12 procesos en paralelo.
 
 Para una prueba rápida de los experimentos, define `CLIFF_RAPIDO=1` antes de abrirlo. Los números de esa versión no son válidos como resultados:
 
